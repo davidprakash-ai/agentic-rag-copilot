@@ -1,53 +1,52 @@
 # Hydraulic Systems Agentic RAG Copilot (MVP)
 
-An agentic extension of my [RAG Copilot](https://github.com/davidprakash-ai/rag-copilot). It adds an internal quality judge, so the system can detect a weak answer, reformulate the query and retry on its own, instead of returning whatever the first pass produced.
+An agentic extension of a baseline RAG copilot for hydraulic-rig maintenance questions. It adds query rewriting, chapter-aware retrieval, query decomposition, and an LLM judge that can trigger a retry.
 
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/10gCAv8K84L06Z0VIemua_ffq6HoYeg-t)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/davidprakash-ai/agentic-rag-copilot/blob/main/HYDRAULIC_RIG_AGENTIC_RAG_COPILOT.ipynb)
 
 - Project page: https://sites.google.com/view/davidprakash/home/agentic-rag-copilot
 - Demo video: https://www.youtube.com/watch?v=jUUU_LjDxZc
 
-## Data sources
-Same as the base copilot: a public U.S. Navy fluid power manual, rig sensor readings [simulated data] and maintenance logs [simulated data]. No employer or client data is used.
+## Data (be aware: mostly synthetic)
+- **Manual:** the public U.S. Navy Fluid Power manual, downloaded from maritime.org at run time.
+- **Sensor readings:** synthetic. 500 hourly samples from seeded Gaussians (seed 42), with faults injected at fixed points (cooler degradation, pump leakage, a vibration spike).
+- **Maintenance logs:** generated from templates over the synthetic sensor data.
+- **Alarm thresholds:** a short hand-written knowledge base.
 
-## What the agent adds
-**Self-evaluation and retry**
-- An internal judge scores each answer on keyword coverage, chapter citation and an LLM-scored composite.
-- When the score falls below a dynamic threshold, the agent reformulates the query, injects missing keywords and retries retrieval and generation.
+No employer or client data is used.
 
-**Smarter retrieval**
-- A hybrid agentic retriever boosts relevant chapters using semantic chapter embeddings and chain-of-thought reasoning.
-- It can optionally restrict retrieval to the most promising chapter.
-- Mixed sensor-plus-troubleshooting questions get explicit sensor-value injection and chapter hints.
+## Pipeline
+- **Retrieval:** Qwen3-Embedding-0.6B dense vectors in ChromaDB, BM25, SPLADE query expansion, MiniLM cross-encoder reranking, and diversity re-ranking, with weights adapted to the question type.
+- **Generation:** DeepSeek-R1-Distill-Qwen-1.5B, with chapter citations.
 
-**Handling hard questions**
-- Query decomposition splits a question into sub-questions, then synthesizes the answers.
-- Self-consistency checks run generation at varied temperatures.
+## What the agent layer adds
+- Chain-of-thought rewrite of troubleshooting and procedural queries, with a likely-chapter hint used to bias or filter retrieval
+- Query decomposition for multi-part questions, then synthesis
+- An LLM judge (1-5 composite, plus keyword-coverage and chapter-presence signals) that can trigger one query-reformulation retry below a fixed threshold of 3.0
+- A second-pass self-consistency check for troubleshooting questions
 
-**Measuring the improvement**
-- A built-in external judge compares agentic outputs against the baseline RAG copilot, so improvements are quantified rather than assumed. 
+Maintenance questions are routed to the baseline pipeline.
 
-## Models and retrieval stack
-- Dense embeddings: Qwen3-0.6B
-- Keyword search: BM25 with SPLADE query expansion
-- Reranking: Cross-Encoder
-- Generation: DeepSeek-Qwen 1.5B
+## Results (6 test questions)
+Judged by the same 1.5B model, scored 1-5:
 
-High-level flow and sequence diagrams are on the project page.
+| | Baseline | Agentic |
+|---|---|---|
+| Average score | 3.31 | 3.54 |
 
-## Design choices and trade-offs
-- The retry loop adapts effort to question difficulty and retrieval confidence, trading extra latency for robustness only when the first answer looks weak.
-- Judging against a baseline makes the agentic layer justify its added complexity. 
+Two questions improved (+0.80, +0.57) and four were unchanged. The retry did not trigger in these runs. Agentic latency ranged from roughly 8 to 55 s on a Tesla T4, against roughly 8 to 25 s for the baseline.
 
-## How to run
-Click the Colab badge, then Runtime > Run all.
+## Limitations (honest)
+- Small test set (6 questions) and a judge that is the same small model as the generator, so it is not independent and can be biased.
+- The post-processing (forced chapter citation, keyword injection) can raise chapter and keyword scores without improving correctness.
+- The retry threshold is fixed, and the temperature variation in the self-consistency pass has no effect because generation is deterministic.
+- Synthetic sensor data, so it says nothing about real-rig behaviour.
 
-## Status and limitations
-This is an MVP, not a production system. Before production it would need:
-- Evaluation on a larger, held-out question set (the judge is partly LLM-scored and has its own bias)
-- Permissioning and access control on documents and sensor data
-- Monitoring, tracing and failure handling (retry limits, fallbacks)
-- Integration with live rig data feeds
+## Before production
+Held-out evaluation with human or stronger-model grading, a real sensor feed, access control, tracing and failure handling.
+
+## Run
+Open in Colab with a T4 GPU and choose Runtime > Run all. The first cell installs dependencies. No API keys are needed.
 
 ## Author
 B David Prakash | https://sites.google.com/view/davidprakash
